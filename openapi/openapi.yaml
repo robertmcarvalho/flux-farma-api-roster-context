@@ -1,0 +1,462 @@
+openapi: 3.0.3
+info:
+  title: Flux Farma — API Roster Context
+  description: |
+    API machine-to-machine para consulta do contexto operacional de uma farmácia:
+    dados da unidade, analista (atendente primário), líder e entregadores ativos
+    com template semanal de horário (`work_schedule`).
+
+    Contrato v1.1 — somente leitura. Guia de integração: README.md.
+
+    Inclui consulta por UUID e por CNPJ (mesmo payload e autenticação).
+  version: 1.1.0
+
+servers:
+  - url: https://flux-farma-api-jwdt7fuzma-uc.a.run.app
+    description: Produção
+
+tags:
+  - name: Roster Context
+    description: Contexto de equipe e horário por farmácia
+
+paths:
+  /api/external/pharmacies/{id}/roster-context:
+    get:
+      tags:
+        - Roster Context
+      summary: Obter contexto de roster da farmácia (por UUID)
+      description: |
+        Retorna farmácia, analista primário, líder e entregadores ativos
+        vinculados, incluindo `work_schedule` semanal por entregador.
+        A tenancy é determinada exclusivamente pelo token Bearer.
+      operationId: getPharmacyRosterContext
+      security:
+        - BearerApiToken: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          description: UUID da farmácia
+          schema:
+            type: string
+            format: uuid
+      responses:
+        "200":
+          description: Contexto montado com sucesso
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/RosterContextResponse"
+              examples:
+                amostra:
+                  $ref: "#/components/examples/RosterContextSample"
+        "400":
+          description: id de farmácia inválido (não UUID)
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorMessage"
+              example:
+                error: id de farmácia inválido
+        "401":
+          description: Token ausente, inválido ou desconhecido
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorMessage"
+              example:
+                error: Não autorizado
+        "403":
+          description: Token sem o escopo pharmacies:roster-context:read
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorForbidden"
+              example:
+                error: Acesso negado
+                scope: pharmacies:roster-context:read
+        "404":
+          description: Farmácia não encontrada ou fora do workspace do token
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorMessage"
+              example:
+                error: Farmácia não encontrada
+        "500":
+          description: Erro interno
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorMessage"
+
+  /api/external/pharmacies/by-cnpj/{cnpj}/roster-context:
+    get:
+      tags:
+        - Roster Context
+      summary: Obter contexto de roster da farmácia (por CNPJ)
+      description: |
+        Mesmo payload e autenticação do endpoint por UUID.
+        O CNPJ é normalizado para dígitos apenas; deve resultar em 14 dígitos.
+        A busca fica restrita ao workspace do token.
+      operationId: getPharmacyRosterContextByCnpj
+      security:
+        - BearerApiToken: []
+      parameters:
+        - name: cnpj
+          in: path
+          required: true
+          description: |
+            CNPJ da farmácia (14 dígitos). Preferir somente dígitos.
+            Máscara é aceita após normalização, mas `/` no path deve ser
+            URL-encoded (`%2F`), ex.: `74.457.847%2F0001-36`.
+          schema:
+            type: string
+            example: "74457847000136"
+      responses:
+        "200":
+          description: Contexto montado com sucesso
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/RosterContextResponse"
+              examples:
+                amostra:
+                  $ref: "#/components/examples/RosterContextSample"
+        "400":
+          description: CNPJ inválido (não tem 14 dígitos após normalizar)
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorMessage"
+              example:
+                error: CNPJ inválido
+        "401":
+          description: Token ausente, inválido ou desconhecido
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorMessage"
+              example:
+                error: Não autorizado
+        "403":
+          description: Token sem o escopo pharmacies:roster-context:read
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorForbidden"
+              example:
+                error: Acesso negado
+                scope: pharmacies:roster-context:read
+        "404":
+          description: Farmácia não encontrada ou fora do workspace do token
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorMessage"
+              example:
+                error: Farmácia não encontrada
+        "409":
+          description: Mais de uma farmácia corresponde ao CNPJ no workspace
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorMessage"
+              example:
+                error: Mais de uma farmácia encontrada para este CNPJ no workspace
+        "500":
+          description: Erro interno
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorMessage"
+
+components:
+  securitySchemes:
+    BearerApiToken:
+      type: http
+      scheme: bearer
+      bearerFormat: sk_
+      description: |
+        Token de API (`sk_…`) com escopo `pharmacies:roster-context:read`.
+        Exemplo (não usar em produção): `sk_exemplo_nao_usar_em_producao`
+
+  examples:
+    RosterContextSample:
+      value:
+        pharmacy:
+          id: 11111111-1111-1111-1111-111111111111
+          trade_name: Farmácia Exemplo
+          status: active
+          city: Belo Horizonte
+          state: MG
+        analyst:
+          id: 22222222-2222-2222-2222-222222222222
+          name: Ana Silva
+          email: ana@example.local
+        leader:
+          id: 33333333-3333-3333-3333-333333333333
+          name: Carlos Líder
+          phone: "5531999990001"
+        drivers:
+          - id: 44444444-4444-4444-4444-444444444444
+            name: João Entregador
+            phone: "5531999990002"
+            status: active
+            is_primary: true
+            is_active_link: true
+            work_schedule:
+              timezone: America/Sao_Paulo
+              weekly:
+                monday:
+                  is_open: true
+                  intervals:
+                    - start: "08:00"
+                      end: "18:00"
+                tuesday:
+                  is_open: true
+                  intervals:
+                    - start: "08:00"
+                      end: "18:00"
+                wednesday:
+                  is_open: true
+                  intervals:
+                    - start: "08:00"
+                      end: "18:00"
+                thursday:
+                  is_open: true
+                  intervals:
+                    - start: "08:00"
+                      end: "18:00"
+                friday:
+                  is_open: true
+                  intervals:
+                    - start: "08:00"
+                      end: "18:00"
+                saturday:
+                  is_open: false
+                  intervals: []
+                sunday:
+                  is_open: false
+                  intervals: []
+              holidays: []
+
+  schemas:
+    ErrorMessage:
+      type: object
+      required:
+        - error
+      properties:
+        error:
+          type: string
+
+    ErrorForbidden:
+      type: object
+      required:
+        - error
+      properties:
+        error:
+          type: string
+        scope:
+          type: string
+          description: Escopo ausente no token
+
+    RosterContextResponse:
+      type: object
+      required:
+        - pharmacy
+        - analyst
+        - leader
+        - drivers
+      properties:
+        pharmacy:
+          $ref: "#/components/schemas/Pharmacy"
+        analyst:
+          allOf:
+            - $ref: "#/components/schemas/Analyst"
+          nullable: true
+        leader:
+          allOf:
+            - $ref: "#/components/schemas/Leader"
+          nullable: true
+        drivers:
+          type: array
+          items:
+            $ref: "#/components/schemas/Driver"
+
+    Pharmacy:
+      type: object
+      required:
+        - id
+        - trade_name
+        - status
+        - city
+        - state
+      properties:
+        id:
+          type: string
+          format: uuid
+        trade_name:
+          type: string
+        status:
+          type: string
+          example: active
+        city:
+          type: string
+          nullable: true
+        state:
+          type: string
+          nullable: true
+
+    Analyst:
+      type: object
+      required:
+        - id
+        - name
+      properties:
+        id:
+          type: string
+          format: uuid
+        name:
+          type: string
+        email:
+          type: string
+          nullable: true
+
+    Leader:
+      type: object
+      required:
+        - id
+        - name
+      properties:
+        id:
+          type: string
+          format: uuid
+        name:
+          type: string
+        phone:
+          type: string
+          nullable: true
+
+    Driver:
+      type: object
+      required:
+        - id
+        - name
+        - phone
+        - status
+        - is_primary
+        - is_active_link
+        - work_schedule
+      properties:
+        id:
+          type: string
+          format: uuid
+        name:
+          type: string
+        phone:
+          type: string
+          nullable: true
+        status:
+          type: string
+          example: active
+        is_primary:
+          type: boolean
+        is_active_link:
+          type: boolean
+        work_schedule:
+          allOf:
+            - $ref: "#/components/schemas/WorkSchedule"
+          nullable: true
+
+    WorkSchedule:
+      type: object
+      description: Template semanal canônico (não é escala diária)
+      required:
+        - timezone
+        - weekly
+        - holidays
+      properties:
+        timezone:
+          type: string
+          example: America/Sao_Paulo
+        weekly:
+          $ref: "#/components/schemas/WeeklySchedule"
+        holidays:
+          type: array
+          items:
+            $ref: "#/components/schemas/HolidaySchedule"
+
+    WeeklySchedule:
+      type: object
+      required:
+        - monday
+        - tuesday
+        - wednesday
+        - thursday
+        - friday
+        - saturday
+        - sunday
+      properties:
+        monday:
+          $ref: "#/components/schemas/DaySchedule"
+        tuesday:
+          $ref: "#/components/schemas/DaySchedule"
+        wednesday:
+          $ref: "#/components/schemas/DaySchedule"
+        thursday:
+          $ref: "#/components/schemas/DaySchedule"
+        friday:
+          $ref: "#/components/schemas/DaySchedule"
+        saturday:
+          $ref: "#/components/schemas/DaySchedule"
+        sunday:
+          $ref: "#/components/schemas/DaySchedule"
+
+    DaySchedule:
+      type: object
+      required:
+        - is_open
+        - intervals
+      properties:
+        is_open:
+          type: boolean
+        intervals:
+          type: array
+          items:
+            $ref: "#/components/schemas/TimeInterval"
+
+    TimeInterval:
+      type: object
+      required:
+        - start
+        - end
+      properties:
+        start:
+          type: string
+          description: Hora local HH:mm
+          example: "08:00"
+        end:
+          type: string
+          description: Hora local HH:mm
+          example: "18:00"
+
+    HolidaySchedule:
+      type: object
+      required:
+        - date
+        - is_open
+      properties:
+        date:
+          type: string
+          description: Data YYYY-MM-DD
+          example: "2026-12-25"
+        is_open:
+          type: boolean
+        intervals:
+          type: array
+          items:
+            $ref: "#/components/schemas/TimeInterval"
+        name:
+          type: string
+          description: Rótulo opcional
